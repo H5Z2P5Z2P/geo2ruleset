@@ -155,6 +155,23 @@ func RenderMihomo(cidrs []IPCIDR) string {
 	return RenderSurge(cidrs)
 }
 
+// RenderLoon 渲染 Loon 格式 IP CIDR 规则，按需附加 no-resolve 选项
+func RenderLoon(cidrs []IPCIDR, noResolve bool) string {
+	suffix := ""
+	if noResolve {
+		suffix = ",no-resolve"
+	}
+	var builder strings.Builder
+	for _, cidr := range cidrs {
+		if cidr.IsIPv6 {
+			builder.WriteString(fmt.Sprintf("IP-CIDR6,%s%s\n", cidr.IP, suffix))
+		} else {
+			builder.WriteString(fmt.Sprintf("IP-CIDR,%s%s\n", cidr.IP, suffix))
+		}
+	}
+	return strings.TrimRight(builder.String(), "\n")
+}
+
 // RenderEgern 渲染为 Egern YAML 格式
 func RenderEgern(cidrs []IPCIDR) string {
 	var ipv4List, ipv6List []string

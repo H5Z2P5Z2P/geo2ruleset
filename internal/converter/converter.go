@@ -45,3 +45,12 @@ func (c *Converter) ConvertEgern(upstreamContent string, filter string) (string,
 	}
 	return RenderEgern(items), nil
 }
+
+// ConvertLoon 将上游规则转换为 Loon 规则集格式。
+func (c *Converter) ConvertLoon(upstreamContent string, filter string) (string, error) {
+	items, err := c.Parse(upstreamContent, filter)
+	if err != nil {
+		return "", err
+	}
+	return RenderLoon(items), nil
+}

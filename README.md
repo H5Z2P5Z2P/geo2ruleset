@@ -53,6 +53,9 @@ go build -o surge-geosite
 | `GET /geosite/mihomo/:name@filter` | 获取 Mihomo 规则列表（带过滤器） |
 | `GET /geosite/egern/:name` | 获取 Egern 规则集合（YAML） |
 | `GET /geosite/egern/:name@filter` | 获取 Egern 规则集合（带过滤器） |
+| `GET /geosite/loon/:name` | 获取 Loon 规则列表（去除行尾注释） |
+| `GET /geosite/loon/:name@filter` | 获取 Loon 规则列表（带过滤器） |
+| `GET /geoip/loon/:code` | 获取 Loon GeoIP 规则列表（支持 `?no-resolve=true` 及内置 `lan`） |
 | `GET /misc/:category/:name` | 获取自定义规则列表 |
 
 ## 示例

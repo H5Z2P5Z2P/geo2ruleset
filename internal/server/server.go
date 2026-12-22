@@ -94,6 +94,8 @@ func (s *Server) SetupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/geosite/mihomo/", s.handleMihomo)
 	mux.HandleFunc("/geosite/egern", s.handleGeositeIndex)
 	mux.HandleFunc("/geosite/egern/", s.handleEgern)
+	mux.HandleFunc("/geosite/loon", s.handleGeositeIndex)
+	mux.HandleFunc("/geosite/loon/", s.handleLoon)
 	mux.HandleFunc("/misc/", s.handleMisc)
 
 	// GeoIP routes
@@ -101,6 +103,7 @@ func (s *Server) SetupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/geoip/surge/", s.handleGeoIPSurge)
 	mux.HandleFunc("/geoip/mihomo/", s.handleGeoIPMihomo)
 	mux.HandleFunc("/geoip/egern/", s.handleGeoIPEgern)
+	mux.HandleFunc("/geoip/loon/", s.handleGeoIPLoon)
 
 	// Komari IP CIDR 路由
 	// 使用动态前缀注册路由
@@ -109,6 +112,7 @@ func (s *Server) SetupRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(s.komariPrefix+"/surge/", s.handleKomariSurge)
 	mux.HandleFunc(s.komariPrefix+"/mihomo/", s.handleKomariMihomo)
 	mux.HandleFunc(s.komariPrefix+"/egern/", s.handleKomariEgern)
+	mux.HandleFunc(s.komariPrefix+"/loon/", s.handleKomariLoon)
 }
 
 // handleRoot redirects to GitHub repository
@@ -166,6 +170,11 @@ func (s *Server) handleEgern(w http.ResponseWriter, r *http.Request) {
 	s.handleRuleset(w, r, "/geosite/egern/", "egern")
 }
 
+// handleLoon 处理 /geosite/loon/:name_with_filter 请求
+func (s *Server) handleLoon(w http.ResponseWriter, r *http.Request) {
+	s.handleRuleset(w, r, "/geosite/loon/", "loon")
+}
+
 func (s *Server) handleRuleset(w http.ResponseWriter, r *http.Request, prefix string, format string) {
 	nameWithFilter := strings.TrimPrefix(r.URL.Path, prefix)
 	nameWithFilter = strings.ToLower(strings.TrimSpace(nameWithFilter))
@@ -217,6 +226,8 @@ func (s *Server) handleRuleset(w http.ResponseWriter, r *http.Request, prefix st
 		output, err = conv.ConvertMihomo(upstreamContent, filter)
 	case "egern":
 		output, err = conv.ConvertEgern(upstreamContent, filter)
+	case "loon":
+		output, err = conv.ConvertLoon(upstreamContent, filter)
 	default:
 		output, err = conv.Convert(upstreamContent, filter)
 	}
@@ -302,6 +313,11 @@ func (s *Server) handleKomariEgern(w http.ResponseWriter, r *http.Request) {
 	s.handleKomariRuleset(w, r, s.komariPrefix+"/egern/", "egern")
 }
 
+// handleKomariLoon 处理 Loon 请求
+func (s *Server) handleKomariLoon(w http.ResponseWriter, r *http.Request) {
+	s.handleKomariRuleset(w, r, s.komariPrefix+"/loon/", "loon")
+}
+
 // handleKomariRuleset 通用 Komari ruleset 处理函数
 func (s *Server) handleKomariRuleset(w http.ResponseWriter, r *http.Request, prefix string, format string) {
 	if s.komariClient == nil {
@@ -376,6 +392,9 @@ func (s *Server) handleKomariRuleset(w http.ResponseWriter, r *http.Request, pre
 		contentType = "text/yaml; charset=utf-8"
 	case "mihomo":
 		output = komari.RenderMihomo(cidrs)
+		contentType = "text/plain; charset=utf-8"
+	case "loon":
+		output = komari.RenderLoon(cidrs, parseNoResolve(r))
 		contentType = "text/plain; charset=utf-8"
 	default: // surge
 		output = komari.RenderSurge(cidrs)
@@ -594,11 +613,24 @@ func (s *Server) handleGeoIPEgern(w http.ResponseWriter, r *http.Request) {
 	s.serveGeoIP(w, r, "/geoip/egern/", "egern")
 }
 
+// handleGeoIPLoon 处理 /geoip/loon/:code 请求（支持 ?no-resolve=true 及内置 lan）
+func (s *Server) handleGeoIPLoon(w http.ResponseWriter, r *http.Request) {
+	s.serveGeoIP(w, r, "/geoip/loon/", "loon")
+}
+
 func (s *Server) serveGeoIP(w http.ResponseWriter, r *http.Request, prefix string, format string) {
 	code := strings.TrimPrefix(r.URL.Path, prefix)
 	code = strings.TrimSpace(code)
 	if code == "" {
 		http.Error(w, "Invalid code parameter", http.StatusBadRequest)
+		return
+	}
+
+	// 内置局域网规则集，替代 Surge 的 RULE-SET,LAN
+	if format == "loon" && strings.EqualFold(code, "lan") {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+		w.Write([]byte(renderLoonLAN(parseNoResolve(r))))
 		return
 	}
 
@@ -618,6 +650,9 @@ func (s *Server) serveGeoIP(w http.ResponseWriter, r *http.Request, prefix strin
 	case "egern":
 		output = komari.RenderEgern(convertToIPCIDR(cidrs))
 		contentType = "text/yaml; charset=utf-8"
+	case "loon":
+		output = komari.RenderLoon(convertToIPCIDR(cidrs), parseNoResolve(r))
+		contentType = "text/plain; charset=utf-8"
 	case "mihomo", "surge":
 		output = komari.RenderSurge(convertToIPCIDR(cidrs))
 		contentType = "text/plain; charset=utf-8"
@@ -630,6 +665,36 @@ func (s *Server) serveGeoIP(w http.ResponseWriter, r *http.Request, prefix strin
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "public, max-age=3600")
 	w.Write([]byte(output))
+}
+
+// parseNoResolve 解析 URL 中的 no-resolve 查询参数
+func parseNoResolve(r *http.Request) bool {
+	q := r.URL.Query()
+	for _, key := range []string{"no-resolve", "no_resolve"} {
+		val := strings.ToLower(strings.TrimSpace(q.Get(key)))
+		if val == "true" || val == "1" {
+			return true
+		}
+	}
+	return false
+}
+
+// renderLoonLAN 生成 Loon 格式的标准局域网直连规则集
+func renderLoonLAN(noResolve bool) string {
+	lanCIDRs := []string{
+		"10.0.0.0/8",
+		"100.64.0.0/10",
+		"127.0.0.0/8",
+		"169.254.0.0/16",
+		"172.16.0.0/12",
+		"192.168.0.0/16",
+		"198.18.0.0/15",
+		"224.0.0.0/4",
+		"::1/128",
+		"fc00::/7",
+		"fe80::/10",
+	}
+	return "DOMAIN-SUFFIX,local\n" + komari.RenderLoon(convertToIPCIDR(lanCIDRs), noResolve)
 }
 
 func convertToIPCIDR(cidrs []string) []komari.IPCIDR {

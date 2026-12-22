@@ -185,6 +185,50 @@ func renderSurgeRule(rule Rule) string {
 	}
 }
 
+// RenderLoon 将解析后的条目渲染为 Loon 规则集格式。
+// Loon 会将行尾注释误解析为域名的一部分，因此输出纯净规则行（不附带注释）。
+func RenderLoon(items []Item) string {
+	var result []string
+
+	for _, item := range items {
+		if item.Kind != ItemRule || item.Rule == nil {
+			continue
+		}
+
+		line := renderLoonRule(*item.Rule)
+		if line == "" {
+			continue
+		}
+
+		result = append(result, line)
+	}
+
+	return strings.Join(result, "\n")
+}
+
+func renderLoonRule(rule Rule) string {
+	switch rule.Kind {
+	case RuleDomainSuffix:
+		return "DOMAIN-SUFFIX," + rule.Value
+	case RuleDomain:
+		return "DOMAIN," + rule.Value
+	case RuleDomainKeyword:
+		return "DOMAIN-KEYWORD," + rule.Value
+	case RuleDomainRegex:
+		// 过滤可能匹配过宽的危险正则及纯通配符模式
+		if wildcard.IsDangerousRegex(rule.Value) {
+			return ""
+		}
+		wildcardPattern := wildcard.RegexToWildcard(rule.Value)
+		if skipPattern.MatchString(wildcardPattern) {
+			return ""
+		}
+		return "DOMAIN-WILDCARD," + wildcardPattern
+	default:
+		return rule.Value
+	}
+}
+
 func appendComment(line string, comment string) string {
 	if comment == "" {
 		return line
